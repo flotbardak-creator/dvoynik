@@ -33,6 +33,20 @@ export function mapBones(root,vrmMap){
     const top=m.Neck||m.Head||m.LeftArm;const chain=spine.filter(b=>!top||isUnder(top,b));chain.forEach((b,i)=>m['Spine'+(i||'')]=b)
   }
   return m}
+export function allBones(root){const set=new Set(),out=[];root.traverse(o=>{if(o.isSkinnedMesh)o.skeleton.bones.forEach(b=>set.add(b))});root.traverse(o=>{if(o.isBone||set.has(o))out.push(o)});return out}
+// по главным костям, указанным вручную, находит остальные: позвоночник, шею, ключицы, носки
+export function deriveExtras(m,root){
+  const up=o=>{const a=[];while(o){a.push(o);o=o.parent}return a},bones=new Set(allBones(root));
+  const ra=new Set(up(m.RightArm)),top=up(m.LeftArm).find(o=>ra.has(o)),used=new Set(Object.values(m));
+  if(top&&isUnder(top,m.Hips)&&top!==m.Hips){const c=up(top);c.slice(0,c.indexOf(m.Hips)).reverse().filter(o=>bones.has(o)).forEach((b,i)=>m['Spine'+(i||'')]=b)}
+  for(const s of ['Left','Right']){const p=m[s+'Arm'].parent;if(p&&p!==top&&bones.has(p)&&!used.has(p))m[s+'Shoulder']=p;
+    const t=m[s+'Foot'].children.filter(o=>bones.has(o));if(t.length===1)m[s+'ToeBase']=t[0]}
+  if(m.Head&&m.Head.parent!==top&&bones.has(m.Head.parent)&&!Object.values(m).includes(m.Head.parent))m.Neck=m.Head.parent;
+  return m}
+const FING=[['Thumb',/thumb/i],['Index',/index|pointer/i],['Middle',/middle|(^|[_.\s])mid(?![a-z])/i],['Ring',/ring/i],['Pinky',/pink|little/i]];
+export function mapFingers(m){for(const s of ['Left','Right']){const h=m[s+'Hand'];if(!h)continue;const got={};
+  h.traverse(o=>{if(o===h)return;for(const [f,re] of FING)if(re.test(o.name)&&!(f!=='Thumb'&&/carpal|palm/i.test(o.name))&&!/twist|_end$/i.test(o.name)){(got[f]=got[f]||[]).push(o);break}});
+  for(const f in got)got[f].slice(0,4).forEach((b,i)=>m[s+'Hand'+f+(i+1)]=b)}return m}
 function isUnder(o,a){while(o){if(o===a)return true;o=o.parent}return false}
 export function missing(m){return NEED.filter(k=>!m[k]).map(k=>{const s=k.replace(/^(Left|Right)/,'');return (RU[s]||s)+(/^Left/.test(k)?' (левая сторона)':/^Right/.test(k)?' (правая сторона)':'')})}
 
@@ -74,6 +88,8 @@ const basis=(a,b)=>{ // первая ось a, вторая ~b
   const x=a.clone().normalize(),y=b.clone().addScaledVector(x,-b.dot(x)).normalize(),z=V().crossVectors(x,y);
   return Q().setFromRotationMatrix(new T.Matrix4().makeBasis(x,y,z))};
 const between=(a,b)=>Q().setFromUnitVectors(a.clone().normalize(),b.clone().normalize());
+const clamp=(x,a,b)=>Math.min(b,Math.max(a,x));
+const flex=(S,d,sd,h,pal)=>{const f=[Math.atan2(S[0].dot(pal),S[0].dot(d)),Math.asin(clamp(S[0].dot(sd),-1,1))];for(let i=1;i<3;i++)f.push(S[i]&&S[i-1]?Math.atan2(V().crossVectors(S[i-1],S[i]).dot(h),S[i-1].dot(S[i])):0);return f};
 const LIM=(q,ref,max)=>{const a=q.angleTo(ref);return a>max?ref.clone().slerp(q,max/a):q};
 const C={Left:{sh:11,el:13,wr:15,pk:17,ix:19,hip:23,kn:25,an:27,he:29,to:31},Right:{sh:12,el:14,wr:16,pk:18,ix:20,hip:24,kn:26,an:28,he:30,to:32}};
 export class Rig{
@@ -94,12 +110,33 @@ export class Rig{
       this.r[s]={ua,fa,th,sh,h,kh,iUA:basis(ua,h).invert(),iFA:basis(fa,hf).invert(),iTH:basis(th,kh).invert(),iSH:basis(sh,kh).invert(),iHA:basis(fa,sd).invert(),iFT:basis(fw,hx).invert()}}
     this.leg=P.LeftUpLeg.distanceTo(P.LeftLeg)+P.LeftLeg.distanceTo(P.LeftFoot);
     this.hipH=P.Hips.y;
-    this.cont=[];for(const k in map){const y=P[k].y;const r=/Foot|Toe/.test(k)?Math.max(0,y):/Leg$/.test(k)?.07:/Hand|ForeArm/.test(k)?.05:/Head|Hips|Spine|Arm|Shoulder|Neck/.test(k)?.12:null;if(r!=null)this.cont.push([k,r])}
+    this.cont=[];for(const k in map){const y=P[k].y;const r=/Foot|Toe/.test(k)?Math.max(0,y):/Leg$/.test(k)?.07:/Hand$|ForeArm/.test(k)?.05:/Head|Hips|Spine|Arm|Shoulder|Neck/.test(k)&&!/Hand/.test(k)?.12:null;if(r!=null)this.cont.push([k,r])}
+    // пальцы: оси сгиба и углы в позе покоя
+    this.fg={};for(const s of ['Left','Right']){const L=s==='Left'?1:-1,r=this.r[s],d=r.fa.clone().normalize(),td=ax(L,0,0);
+      const sd0=ax(0,0,1).applyQuaternion(between(td,r.fa)),side=sd0.addScaledVector(d,-sd0.dot(d)).normalize(),h=side.clone().multiplyScalar(-L),pal=V().crossVectors(h,d),F={};
+      for(const [f] of FING){const k=[1,2,3,4].map(i=>s+'Hand'+f+i).filter(k=>map[k]);if(k.length<2)continue;const dirs=[];for(let i=0;i<Math.min(3,k.length);i++)dirs.push(k[i+1]?P[k[i+1]].clone().sub(P[k[i]]).normalize():dirs[i-1].clone());F[f]={k:k.slice(0,3),dirs,rest:f==='Thumb'?null:flex(dirs,d,side,h,pal)}}
+      this.fg[s]={d,side,h,pal,ex:V().crossVectors(d,side),F}}
+    this.hasFingers=Object.keys(this.fg.Left.F).length>0;
+    this.tor=.3*P.LeftArm.distanceTo(P.RightArm);
     this.D={};this.reset()}
-  reset(){this.sup=null;this.off=V();this.hold={}}
+  fingers(s,hand){ // hand: {p: 21 точка подряд, v: уверенность 0..1} или null
+    const g=this.fg[s],D=this.D,H=D[s+'Hand'];if(!g||!H)return;const v=hand?hand.v:0;let T0=null;
+    if(v>.02){const q=(a,b)=>V(hand.p[a*3]-hand.p[b*3],hand.p[a*3+1]-hand.p[b*3+1],hand.p[a*3+2]-hand.p[b*3+2]);const d=q(5,0).add(q(17,0)).normalize(),sd=q(5,17);sd.addScaledVector(d,-sd.dot(d)).normalize();const h=sd.clone().multiplyScalar(s==='Left'?-1:1);T0={q,d,sd,h,pal:V().crossVectors(h,d)}}
+    FING.forEach(([f],n)=>{const F=g.F[f];if(!F)return;const b=1+n*4;let par=H;
+      if(f==='Thumb'){for(let i=0;i<F.k.length;i++){let q=par;if(T0){const t=T0.q(b+i+1,b+i).normalize(),w=g.d.clone().multiplyScalar(t.dot(T0.d)).addScaledVector(g.side,t.dot(T0.sd)).addScaledVector(g.pal,t.dot(T0.pal)).applyQuaternion(H);q=par.clone().slerp(LIM(between(F.dirs[i].clone().applyQuaternion(par),w).multiply(par),par,1.2),v)}D[F.k[i]]=q;par=q}return}
+      const a=[.3,F.rest[1],.5,.3];
+      if(T0){const t=flex([0,1,2].map(i=>T0.q(b+i+1,b+i).normalize()),T0.d,T0.sd,T0.h,T0.pal);const c=[clamp(t[0],-.5,1.7),clamp(t[1],-.4,.4),clamp(t[2],0,1.9),0];c[3]=clamp(.5*t[3]+.3*c[2],0,1.4);if(c[0]>1)c[1]*=Math.max(0,1-(c[0]-1)*2);for(let i=0;i<4;i++)a[i]+=(c[i]-a[i])*v}
+      const R=(ax,x)=>Q().setFromAxisAngle(ax,x);
+      par=H.clone().multiply(R(g.h,a[0]-F.rest[0])).multiply(R(g.ex,a[1]-F.rest[1]));D[F.k[0]]=par;
+      for(let i=1;i<F.k.length;i++){par=par.clone().multiply(R(g.h,a[i+1]-F.rest[i+1]));D[F.k[i]]=par}})}
+  // насколько кисть зашла в корпус, м
+  inBody(s){const w=n=>V().setFromMatrixPosition(this.map[n].matrixWorld),a=w('Hips'),b=w(this.map.Neck?'Neck':this.map.Head?'Head':'LeftArm'),p=w(s+'Hand'),ab=b.clone().sub(a),u=p.clone().sub(a).dot(ab)/ab.lengthSq();if(u<-.05||u>1)return null;const c=a.addScaledVector(ab,clamp(u,0,1)),d=p.clone().sub(c),l=d.length();return l<this.tor?{pen:this.tor-l,to:c.addScaledVector(l>.01?d.multiplyScalar(1/l):V(0,0,1),this.tor+.015),p}:null}
+  unclip(s){for(let i=0;i<2;i++){const x=this.inBody(s);if(!x)return;const b=this.map[s+'Arm'],o=V().setFromMatrixPosition(b.matrixWorld),q=between(x.p.sub(o),x.to.sub(o)),W=b.getWorldQuaternion(Q()).premultiply(q),P=b.parent.getWorldQuaternion(Q()).invert();b.quaternion.copy(P.multiply(W));b.updateMatrixWorld(true)}}
+  reset(){this.tw={};this.sup=null;this.off=V();this.hold={}}
   rest(){for(const k in this.map)this.map[k].quaternion.copy(this.L0[k]);this.map.Hips.position.copy(this.hip0);this.holder.updateMatrixWorld(true)}
   // P: 33 вектора (x вправо по кадру, y вверх, z к камере), vis: видимость
-  solve(P,vis){
+  // hands: {Left,Right} с точками кистей, если они распознаны
+  solve(P,vis,hands={}){
     const D=this.D,B0i=this.B0.clone().invert(),mid=(a,b)=>P[a].clone().add(P[b]).multiplyScalar(.5),sub=(a,b)=>P[a].clone().sub(P[b]);
     const up=mid(11,12).sub(mid(23,24)).normalize();
     const bod=(x,u)=>basis(x,u).multiply(B0i);
@@ -119,27 +156,34 @@ export class Rig{
       if(lost)ua.copy(this.hold[s+'ua']||V(s==='Left'?.25:-.25,-1,0).applyQuaternion(ch));else this.hold[s+'ua']=ua.clone();
       if(lw||lost)fa.copy(this.hold[s+'fa']||ua);else this.hold[s+'fa']=fa.clone();
       ua.normalize();fa.normalize();
-      const h=this.hinge(ua,fa,r.ua,r.h,ch,.25,.7,false);
+      const h=this.calm(s+'a',ua,this.hinge(ua,fa,r.ua,r.h,ch,.25,.7,false),V().crossVectors(ua,fa).length());
       D[s+'Arm']=basis(ua,h).multiply(r.iUA);
       const hf=h.clone().applyQuaternion(between(ua,fa));let F=basis(fa,hf).multiply(r.iFA);
       let H=F;const pd=mid(c.pk,c.ix).sub(P[c.wr]),ps=sub(c.ix,c.pk);
-      if(vis[c.ix]>.5&&vis[c.wr]>.5&&pd.length()>.02&&ps.length()>.01){
-        H=LIM(basis(pd,ps).multiply(r.iHA),F,1.9);H=F.clone().slerp(H,.75);
+      const hn=hands[s],hv=hn?hn.v:0,hp=k=>V(hn.p[k*3],hn.p[k*3+1],hn.p[k*3+2]);
+      const pose=vis[c.ix]>.5&&vis[c.wr]>.5&&pd.length()>.02&&ps.length()>.01;
+      if(pose||hv>.02){
+        if(pose)H=F.clone().slerp(LIM(basis(pd,ps).multiply(r.iHA),F,1.9),.75);
+        if(hv>.02){const d=hp(5).add(hp(17)).multiplyScalar(.5).sub(hp(0)),sd=hp(5).sub(hp(17));if(d.length()>.01&&sd.length()>.005)H=H.clone().slerp(LIM(basis(d,sd).multiply(r.iHA),F,2.2),hv)}
         const q=H.clone().multiply(F.clone().invert()),k=q.x*fa.x+q.y*fa.y+q.z*fa.z,t=new T.Quaternion(fa.x*k,fa.y*k,fa.z*k,q.w);
         if(t.length()>1e-4){t.normalize();F=Q().slerp(t,.5).multiply(F)}}
-      D[s+'ForeArm']=F;D[s+'Hand']=H;
+      D[s+'ForeArm']=F;D[s+'Hand']=H;this.fingers(s,hn);
       // нога
       const th=sub(c.kn,c.hip),sh=sub(c.an,c.kn);const lk=vis[c.kn]<.2,la=vis[c.an]<.2;
       if(lk)th.copy(this.hold[s+'th']||V(0,-1,0));else this.hold[s+'th']=th.clone();
       if(la||lk)sh.copy(this.hold[s+'sh']||V(0,-1,0));else this.hold[s+'sh']=sh.clone();
       th.normalize();sh.normalize();
-      const kh=this.hinge(th,sh,r.th,r.kh,D.Hips,.2,.55,true);
+      const kh=this.calm(s+'l',th,this.hinge(th,sh,r.th,r.kh,D.Hips,.2,.55,true),V().crossVectors(th,sh).length());
       D[s+'UpLeg']=basis(th,kh).multiply(r.iTH);
       const kh2=kh.clone().applyQuaternion(between(th,sh));const S=basis(sh,kh2).multiply(r.iSH);D[s+'Leg']=S;
       const fd=sub(c.to,c.he);let Ft=S;
       if(vis[c.to]>.4&&fd.length()>.03)Ft=LIM(basis(fd,kh2).multiply(r.iFT),S,1.0);
       D[s+'Foot']=S.clone().slerp(Ft,.85);D[s+'ToeBase']=D[s+'Foot']}
     return D}
+  // не даёт конечности резко провернуться вокруг своей оси: прямая рука поворачивается медленно, согнутая быстрее
+  calm(key,a,h,bend){const p=this.tw[key];h=h.clone().addScaledVector(a,-h.dot(a)).normalize();
+    if(p){const o=p.h.clone().applyQuaternion(between(p.a,a));o.addScaledVector(a,-o.dot(a)).normalize();const an=Math.atan2(V().crossVectors(o,h).dot(a),o.dot(h)),w=smooth(.15,.6,bend),m=.07+.25*w;h=o.applyAxisAngle(a,clamp(an*(.25+.6*w),-m,m))}
+    this.tw[key]={a:a.clone(),h:h.clone()};return h}
   hinge(a,b,a0,h0,par,lo,hi,knee){
     const d=a0.clone().applyQuaternion(par),q=between(d,a),hf=h0.clone().applyQuaternion(par).applyQuaternion(q);
     const c=V().crossVectors(a,b),s=c.length();if(s<1e-4)return hf;c.divideScalar(s);

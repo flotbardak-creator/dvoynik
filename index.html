@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="ru"><head><meta charset="utf-8">
+<title>Двойник</title>
+<meta name="claude:search" content="Приложение захвата движений: человек двигается перед камерой телефона или даёт видео, а 3D-боец повторяет всё тело. Движение можно обрезать, сгладить, зациклить и сохранить для игры файлом GLB или JSON. Тёмно-зелёная сцена с мутантом и окультистом.">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#16302c">
+<link rel="manifest" href="manifest.json"><link rel="icon" href="icon-192.png">
+<style>
+:root{color-scheme:dark;--bg:#16302c;--pan:#0f2421;--pan2:#1c3d38;--line:#33584f;--ink:#f3f0e6;--mut:#a9c0b8;--br:#e3b04b;--red:#e5483b}
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}[hidden]{display:none!important}
+html,body{height:100%}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow:hidden;display:flex;flex-direction:column;height:100dvh}
+button,select,input,label.btn{font:inherit;color:inherit}
+button,label.btn{min-height:46px;border:0;border-radius:12px;background:var(--pan2);padding:10px 16px;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:9px;text-align:center}
+button:focus-visible,label.btn:focus-within,select:focus-visible,input:focus-visible{outline:3px solid var(--br);outline-offset:2px}
+button.pri,label.pri{background:var(--br);color:#1d1604;font-weight:650}button:disabled{opacity:.45;cursor:default}button.warn{background:#5a231d}
+svg.i{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none}
+header{display:flex;align-items:center;gap:8px;padding:max(8px,env(safe-area-inset-top)) max(12px,env(safe-area-inset-right)) 8px max(14px,env(safe-area-inset-left));background:var(--pan);z-index:3}
+header h1{font-size:21px;margin:0 auto 0 0;letter-spacing:-.01em}header button{min-height:40px;padding:6px 12px;font-size:15px}
+#stage{position:relative;flex:1;min-height:0;overflow:hidden}#stage>canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none;display:block}
+#pip{position:absolute;right:max(10px,env(safe-area-inset-right));top:10px;width:min(34vw,210px);border-radius:12px;overflow:hidden;background:#000;border:2px solid var(--line)}#pip canvas{display:block;width:100%}
+#hint{position:absolute;left:12px;top:12px;max-width:calc(100% - min(34vw,210px) - 40px);background:#0b1b18d9;border-radius:12px;padding:8px 12px;font-size:15px}#hint.ok{background:#1f6b45}#hint.bad{background:#7a4a10}
+#count{position:absolute;inset:0;display:grid;place-items:center;font-size:min(46vw,46vh);font-weight:800;color:#fff;text-shadow:0 6px 30px #000a;pointer-events:none}
+#rec{position:absolute;left:12px;bottom:12px;background:var(--red);border-radius:10px;padding:5px 12px;font-weight:700;font-variant-numeric:tabular-nums}
+footer{background:var(--pan);padding:12px max(14px,env(safe-area-inset-right)) max(12px,env(safe-area-inset-bottom)) max(14px,env(safe-area-inset-left));z-index:2}
+.in{max-width:760px;margin:0 auto;display:grid;gap:10px}.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}.row>.g{flex:1 1 150px;padding-inline:10px}
+.mut{color:var(--mut);font-size:14px;margin:0}@media(max-width:480px){#sEdit .g4{flex:1 1 calc(50% - 10px)}}label.f{display:grid;gap:3px;font-size:14px;color:var(--mut);flex:1 1 120px}select,input[type=text]{min-height:44px;background:var(--pan2);border:1px solid var(--line);border-radius:10px;padding:8px 10px;width:100%;color:var(--ink);font-size:16px}
+input[type=range]{width:100%;accent-color:var(--br);height:28px;margin:0}
+.sw{display:flex;gap:8px;align-items:center;font-size:15px;min-height:40px;cursor:pointer}.sw input{width:22px;height:22px;accent-color:var(--br);flex:none}
+#tl{position:relative;height:52px;background:var(--pan2);border-radius:10px;touch-action:none;cursor:pointer;margin:0 10px}
+#tl .sel{position:absolute;top:0;bottom:0;background:#e3b04b3d;border-block:3px solid var(--br)}#tl .h{position:absolute;top:0;bottom:0;width:22px;margin-left:-11px;background:var(--br);border-radius:7px;display:grid;place-items:center}#tl .h::after{content:"";width:2px;height:20px;background:#1d1604}#tl .p{position:absolute;top:-4px;bottom:-4px;width:3px;margin-left:-1px;background:#fff;border-radius:2px;pointer-events:none}
+#bRec{width:100%;min-height:58px;font-size:18px;background:var(--red);font-weight:700;color:#fff}
+dialog{background:var(--pan);color:var(--ink);border:1px solid var(--line);border-radius:18px;padding:0;width:min(620px,calc(100vw - 20px));max-height:88dvh}dialog::backdrop{background:#04100ec4}
+dialog .hd{display:flex;align-items:center;gap:8px;padding:12px 12px 8px 18px;position:sticky;top:0;background:var(--pan);z-index:1}dialog h2{font-size:20px;margin:0 auto 0 0}dialog .bd{padding:4px 18px 18px;display:grid;gap:12px}
+.card{display:flex;gap:10px;align-items:center;background:var(--pan2);border-radius:14px;padding:10px 12px;flex-wrap:wrap}.card.on{box-shadow:inset 0 0 0 2px var(--br)}.card b{display:block;overflow-wrap:anywhere}.card .t{flex:1 1 150px}.card button,.card label.btn{min-height:42px;padding:8px 12px;background:var(--line)}.card button.pri{background:var(--br)}
+#toast{position:fixed;left:50%;top:70px;transform:translateX(-50%);background:#f3f0e6;color:#16302c;border-radius:12px;padding:10px 16px;max-width:calc(100vw - 32px);z-index:50;font-weight:550;box-shadow:0 8px 30px #0008}
+progress{width:100%;height:12px;accent-color:var(--br)}input[type=file]{position:absolute;width:1px;height:1px;opacity:0}
+@media(orientation:landscape) and (max-height:560px){body{display:grid;grid-template:auto 1fr/1fr minmax(290px,40vw)}header{grid-column:1/3;padding-block:4px}footer{overflow:auto}#hint{font-size:14px}#pip{width:110px}.in{gap:8px}}
+@media(max-width:420px){header h1{font-size:19px}header button{padding:6px 10px;font-size:14px}}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+</style></head><body>
+<header><h1>Двойник</h1>
+<button id="bHero"><svg class="i"><circle cx="11" cy="6" r="4"/><path d="M3 20c1-5 4-7 8-7s7 2 8 7"/></svg><span id="heroName">Боец</span></button>
+<button id="bMoves"><svg class="i"><path d="M4 5h14M4 11h14M4 17h9"/></svg>Движения</button></header>
+<main id="stage"><canvas id="cv" aria-label="3D-сцена с бойцом"></canvas>
+<div id="hint" role="status" hidden></div><div id="pip" hidden><canvas id="pc" width="320" height="240"></canvas></div><div id="count" hidden></div><div id="rec" hidden></div></main>
+<footer>
+<section class="in" id="sHome">
+ <div class="row"><button class="pri g" id="bCam"><svg class="i"><path d="M2 7h12v10H2zM14 11l6-3v8l-6-3"/></svg>Камера</button>
+ <label class="btn g"><svg class="i"><path d="M11 15V3M6 8l5-5 5 5M3 15v4h16v-4"/></svg>Видео<input type="file" id="fVid" accept="video/*"></label></div>
+ <p class="mut" id="homeNote">Двигайся перед камерой, и боец повторит всё телом. Видео обрабатывается на твоём устройстве и никуда не отправляется.</p></section>
+<section class="in" id="sLive" hidden>
+ <button id="bRec">Записать движение</button>
+ <div class="row"><label class="f">Отсчёт<select id="oDelay"><option value="0">сразу</option><option value="3">3 с</option><option value="5" selected>5 с</option><option value="10">10 с</option></select></label>
+ <label class="f">Длина записи<select id="oLen"><option value="3">3 с</option><option value="5" selected>5 с</option><option value="10">10 с</option><option value="20">20 с</option><option value="60">до «Стоп»</option></select></label></div>
+ <div class="row"><button class="g" id="bFlip">Другая камера</button><button class="g" id="bOff">Выключить камеру</button></div></section>
+<section class="in" id="sBusy" hidden><b id="busyT"></b><progress id="busyP" max="1"></progress><button id="bCancel">Отменить</button></section>
+<section class="in" id="sEdit" hidden>
+ <div id="tl" aria-label="Обрезка движения"><div class="sel"></div><div class="h" data-h="a"></div><div class="h" data-h="b"></div><div class="p"></div></div>
+ <p class="mut" id="tlT"></p>
+ <div class="row"><button class="g4" id="bPlay">Пауза</button><button class="g4" id="bMore">Настроить</button><button class="g4" id="bClose">Закрыть</button><button class="pri g4" id="bSave">Сохранить</button></div>
+ <div id="more" class="in" hidden><div class="row"><label class="f">Плавность<input type="range" id="eSm" min="0" max="6" step="0.5"></label><label class="f">Скорость показа<select id="eSpd"><option value=".25">0,25×</option><option value=".5">0,5×</option><option value="1">1×</option></select></label></div>
+ <div class="row"><label class="sw"><input type="checkbox" id="eWalk">Перемещается по сцене</label><label class="sw"><input type="checkbox" id="eLoop">Зациклить без рывка</label><label class="sw"><input type="checkbox" id="eMir">Зеркально</label></div></div></section>
+</footer>
+<dialog id="dHero"><div class="hd"><h2>Боец</h2><button data-x>Закрыть</button></div><div class="bd"><div id="heroList" class="in"></div>
+ <label class="btn pri">Загрузить свою модель (GLB, FBX, VRM)<input type="file" id="fHero" accept=".glb,.fbx,.vrm,.gltf,model/*,application/octet-stream"></label>
+ <p class="mut">Модели нужен скелет. Если его нет, прогони фигуру через Mixamo и скачай FBX «With Skin».</p>
+ <label class="f">Длина ног своих моделей: <span id="legV"></span><input type="range" id="oLeg" min="1" max="1.2" step="0.01"></label>
+ <label class="f">Распознавание с камеры<select id="oModel"><option value="lite">быстрое</option><option value="full">точное (тяжелее для телефона)</option></select></label></div></dialog>
+<dialog id="dMoves"><div class="hd"><h2>Мои движения</h2><button data-x>Закрыть</button></div><div class="bd"><div id="moveList" class="in"></div>
+ <button class="pri" id="bAll">Все движения в одном GLB</button>
+ <label class="btn">Открыть JSON из «Двойника» или библиотеки<input type="file" id="fJson" accept=".json,application/json"></label><p class="mut" id="memNote" hidden>Здесь браузер не даёт хранить данные: сохрани движения файлами, пока страница открыта.</p></div></dialog>
+<dialog id="dSave"><div class="hd"><h2>Сохранить движение</h2><button data-x>Закрыть</button></div><div class="bd">
+ <label class="f">Название<input type="text" id="sName" maxlength="60" autocomplete="off"></label>
+ <button class="pri" id="sKeep">Сохранить в «Движения»</button>
+ <button id="sGlb">Файл GLB для игры: боец с анимацией</button><button id="sJson">Файл JSON для библиотеки скелетов</button>
+ <p class="mut">GLB открывается в three.js, Blender, Unity (с плагином glTF) и Godot. В JSON лежат 33 точки тела, тот же формат, что в «Библиотеке скелетов».</p></div></dialog>
+<div id="toast" role="status" hidden></div>
+<script type="module" src="app.js"></script>
+</body></html>
